@@ -13,9 +13,12 @@
     "selenium-webdriver": "^4.38.0"
   },
   "scripts": {
-    "test": "jest"
+    "test": "jest --runInBand"
   },
   "jest": {
-    "testTimeout": 60000
+    "testTimeout": 60000,
+    "maxWorkers": 1,
+    "forceExit": true,
+    "detectOpenHandles": true
   }
 }
