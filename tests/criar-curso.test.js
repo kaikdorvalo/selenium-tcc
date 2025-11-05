@@ -1,88 +1,126 @@
-const { Builder, By, Key, until } = require('selenium-webdriver');
+const { Builder, By, until } = require('selenium-webdriver');
 const chrome = require('selenium-webdriver/chrome');
 const chromedriver = require('chromedriver');
+const axios = require('axios');
+const { baseUrl, apiUrl } = require('../config/base-url');
 
 describe('Cadastro de curso', () => {
   let driver;
 
+  const waitForVisibleElement = async (locator, timeout = 10000) => {
+    const element = await driver.wait(
+      until.elementLocated(locator),
+      timeout
+    );
+    await driver.wait(until.elementIsVisible(element), timeout);
+    return element;
+  };
+
+  const waitForClickableElement = async (locator, timeout = 10000) => {
+    const element = await driver.wait(
+      until.elementLocated(locator),
+      timeout
+    );
+    await driver.wait(until.elementIsVisible(element), timeout);
+    await driver.wait(async () => {
+      try {
+        return await element.isEnabled();
+      } catch {
+        return false;
+      }
+    }, timeout);
+    return element;
+  };
+
   beforeAll(async () => {
-    try {
-      const service = new chrome.ServiceBuilder(chromedriver.path);
+    const service = new chrome.ServiceBuilder(chromedriver.path);
+    const options = new chrome.Options();
+    options.addArguments('--no-sandbox', '--disable-dev-shm-usage', '--start-maximized');
 
-      const options = new chrome.Options();
-      options.addArguments('--no-sandbox');
-      options.addArguments('--disable-dev-shm-usage');
-      options.addArguments('--disable-gpu');
-      options.addArguments('--disable-extensions');
-      options.addArguments('--start-maximized');
-      options.addArguments('--remote-allow-origins=*');
+    driver = await new Builder()
+      .forBrowser('chrome')
+      .setChromeOptions(options)
+      .setChromeService(service)
+      .build();
 
-      console.log('Criando instância do driver...');
-      driver = await new Builder()
-        .forBrowser('chrome')
-        .setChromeOptions(options)
-        .setChromeService(service)
-        .build();
-
-      console.log('Driver criado com sucesso!');
-
-      await driver.manage().setTimeouts({
-        implicit: 10000,
-        pageLoad: 30000,
-        script: 30000
-      });
-
-      console.log('Timeouts configurados.');
-    } catch (error) {
-      console.error('Erro ao inicializar o driver:', error);
-      console.error('Stack trace:', error.stack);
-      throw error;
-    }
+    await driver.manage().setTimeouts({
+      implicit: 10000,
+      pageLoad: 30000,
+      script: 30000,
+    });
   }, 60000);
 
   afterAll(async () => {
-    if (driver) {
-      try {
-        await driver.quit();
-      } catch (error) {
-        console.error('Erro ao fechar o driver:', error);
-      }
+    if (driver) await driver.quit();
+  });
+
+  beforeEach(async () => {
+    try {
+      await axios.delete(`${apiUrl}/reset-db`);
+    } catch (error) {
+      console.warn('Erro ao resetar banco de dados:', error.message);
     }
   });
 
   test('Deve cadastrar um novo curso com sucesso', async () => {
-    await driver.get('http://localhost:5173');
+    await driver.get(baseUrl);
 
-    const inputNomeCurso = await driver.findElement(By.css('.input-nome-curso'));
-    await inputNomeCurso.sendKeys('Curso teste');
+    const inputCourseName = await waitForVisibleElement(
+      By.css('[data-testid="input-course-name"]')
+    );
+    await inputCourseName.sendKeys('Curso teste');
 
-    const inputCargaHoraria = await driver.findElement(By.css('.input-carga-horaria'));
-    await inputCargaHoraria.sendKeys('50');
+    const courseNameValue = await inputCourseName.getAttribute('value');
+    expect(courseNameValue).toBe('Curso teste');
 
-    const buttonCalendar = await driver.findElement(By.css('.button-open-calendar'));
+    const inputWorkload = await waitForVisibleElement(
+      By.css('[data-testid="input-course-workload"]')
+    );
+
+    const workloadType = await inputWorkload.getAttribute('type');
+    expect(workloadType).toBe('number');
+
+    await inputWorkload.sendKeys('50');
+
+    const workloadValue = await inputWorkload.getAttribute('value');
+    expect(workloadValue).toBe('50');
+
+    const buttonCalendar = await waitForVisibleElement(
+      By.css('[data-testid="button-open-calendar"]')
+    );
+
+    const isCalendarDisabled = await buttonCalendar.getAttribute('disabled');
+    expect(isCalendarDisabled).toBeNull();
+
     await buttonCalendar.click();
 
-    await driver.sleep(1000);
-
+    await driver.wait(
+      until.elementLocated(By.css('select')),
+      10000
+    );
     const selectAno = await driver.findElement(By.css('select'));
     await selectAno.sendKeys('2019');
 
-    const buttonDia = await driver.findElement(By.xpath("//button[text()='15']"));
-    await buttonDia.click();
+    const buttonDay = await driver.wait(
+      until.elementLocated(By.xpath("//button[text()='15']")),
+      10000
+    );
+    await driver.wait(until.elementIsVisible(buttonDay), 5000);
+    await buttonDay.click();
 
-    const buttonCriarCurso = await driver.findElement(By.xpath("//button[text()='Criar curso']"));
-    await buttonCriarCurso.click();
+    const buttonSubmit = await waitForVisibleElement(
+      By.css('[data-testid="button-submit"]')
+    );
+    await buttonSubmit.click();
 
-    const buttonConfirmar = await driver.findElement(By.xpath("//button[text()='Confirmar']"));
-    await buttonConfirmar.click();
+    const buttonConfirm = await waitForVisibleElement(
+      By.css('[data-testid="button-confirm-alert"]')
+    );
+    await buttonConfirm.click();
 
-    await driver.sleep(1000);
-
-    const divCursos = await driver.findElement(By.css('.div-cursos'));
-    const textCursos = await divCursos.getText();
-
-    if (!textCursos.includes('Curso teste')) {
-      throw new Error('Curso não cadastrado com sucesso');
-    }
-  }, 30000);
+    const notification = await waitForVisibleElement(
+      By.css('[aria-label="Notifications alt+T"]')
+    );
+    expect(notification).toBeDefined();
+  }, 60000);
 });

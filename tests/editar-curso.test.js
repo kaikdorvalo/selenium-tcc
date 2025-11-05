@@ -1,9 +1,20 @@
 const { Builder, By, until } = require('selenium-webdriver');
 const chrome = require('selenium-webdriver/chrome');
 const chromedriver = require('chromedriver');
+const axios = require('axios');
+const { baseUrl, apiUrl } = require('../config/base-url');
 
 describe('Editar curso', () => {
     let driver;
+
+    const waitForVisibleElement = async (locator, timeout = 10000) => {
+        const element = await driver.wait(
+            until.elementLocated(locator),
+            timeout
+        );
+        await driver.wait(until.elementIsVisible(element), timeout);
+        return element;
+    };
 
     beforeAll(async () => {
         const service = new chrome.ServiceBuilder(chromedriver.path);
@@ -27,63 +38,100 @@ describe('Editar curso', () => {
         if (driver) await driver.quit();
     });
 
+    beforeEach(async () => {
+        try {
+            await axios.delete(`${apiUrl}/reset-db`);
+            await axios.post(`${apiUrl}/courses`, {
+                name: 'Curso Teste',
+                workload: 50,
+                startDate: '2019-11-15'
+            });
+        } catch (error) {
+            console.warn('Erro ao preparar dados do teste:', error.message);
+        }
+    });
+
     test('Deve editar um curso existente', async () => {
-        await driver.get('http://localhost:5173');
+        await driver.get(baseUrl);
 
-        await driver.findElement(By.css('.input-nome-curso')).sendKeys('Curso teste 3');
-        await driver.findElement(By.css('.input-carga-horaria')).sendKeys('50');
+        const coursesList = await waitForVisibleElement(
+            By.css('[data-testid="courses-list"]')
+        );
+        expect(coursesList).toBeDefined();
 
-        await driver.findElement(By.css('.button-open-calendar')).click();
-        await driver.sleep(1000);
+        const btnSaveOrEdit = await waitForVisibleElement(
+            By.css('[data-testid="btn-save-or-edit"]')
+        );
+        await btnSaveOrEdit.click();
 
-        const selectAno = await driver.findElement(By.css('select'));
-        await selectAno.sendKeys('2019');
-        await driver.findElement(By.xpath("//button[text()='15']")).click();
+        const inputEditCourseName = await waitForVisibleElement(
+            By.css('[data-testid="input-edit-course-name"]')
+        );
+        await inputEditCourseName.clear();
+        await inputEditCourseName.sendKeys('Curso Teste Editado');
 
-        await driver.findElement(By.xpath("//button[text()='Criar curso']")).click();
-        await driver.findElement(By.xpath("//button[text()='Confirmar']")).click();
-        await driver.sleep(1000);
+        const courseNameValue = await inputEditCourseName.getAttribute('value');
+        expect(courseNameValue).toBe('Curso Teste Editado');
 
-        await driver.findElement(By.css('.input-nome-curso')).clear();
-        await driver.findElement(By.css('.input-carga-horaria')).clear();
+        const inputEditCourseWorkload = await waitForVisibleElement(
+            By.css('[data-testid="input-edit-course-workload"]')
+        );
+        await inputEditCourseWorkload.clear();
+        await inputEditCourseWorkload.sendKeys('60');
 
-        const divCurso = await driver.wait(
-            until.elementLocated(By.xpath("//div[contains(text(), 'Curso teste 3')]")),
+        const workloadValue = await inputEditCourseWorkload.getAttribute('value');
+        expect(workloadValue).toBe('60');
+
+        const btnOpenCalendarEdit = await waitForVisibleElement(
+            By.css('[data-testid="btn-open-calendar-edit-course"]')
+        );
+        await btnOpenCalendarEdit.click();
+
+        await driver.wait(
+            until.elementLocated(By.css('select')),
             10000
         );
+        const selects = await driver.findElements(By.css('select'));
 
-        const parentCard = await divCurso.findElement(By.xpath('..'));
-
-        const header = await parentCard.findElement(By.xpath(".//div[@id='card-header']"));
-        const headerButtons = await header.findElements(By.xpath(".//button"));
-        if (headerButtons.length === 0) {
-            throw new Error('Nenhum botão encontrado no header do card do curso.');
+        if (selects.length >= 1) {
+            await selects[0].sendKeys('9');
         }
-        await headerButtons[0].click();
 
-        const inputNome = await parentCard.findElement(By.xpath(".//input[@placeholder='Nome do curso']"));
-        await inputNome.clear();
-        await inputNome.sendKeys('Curso teste 3 editado');
-
-        const inputCarga = await parentCard.findElement(By.xpath(".//input[@placeholder='Carga horária']"));
-        await inputCarga.clear();
-        await inputCarga.sendKeys('60');
-
-        await driver.sleep(1000);
-
-        await parentCard.findElement(By.css('.button-open-calendar-editar')).click();
-
-        const selectAnoEditar = await driver.findElement(By.css('select'));
-        await selectAnoEditar.sendKeys('2023');
-        await driver.findElement(By.xpath("//button[text()='17']")).click();
-
-        const headerEditar = await parentCard.findElement(By.xpath(".//div[@id='card-header']"));
-        const headerButtonsEditar = await headerEditar.findElements(By.xpath(".//button"));
-        if (headerButtonsEditar.length === 0) {
-            throw new Error('Nenhum botão encontrado no header após edição.');
+        if (selects.length >= 2) {
+            await selects[1].sendKeys('2018');
         }
-        await headerButtonsEditar[1].click();
 
-        await driver.sleep(1000);
+        const buttonDay = await driver.wait(
+            until.elementLocated(By.xpath("//button[text()='9']")),
+            10000
+        );
+        await driver.wait(until.elementIsVisible(buttonDay), 5000);
+        await buttonDay.click();
+
+        const btnSaveOrEditFinal = await waitForVisibleElement(
+            By.css('[data-testid="btn-save-or-edit"]')
+        );
+
+        const isEnabled = await btnSaveOrEditFinal.isEnabled();
+        expect(isEnabled).toBe(true);
+
+        await btnSaveOrEditFinal.click();
+
+        const coursesListFinal = await waitForVisibleElement(
+            By.css('[data-testid="courses-list"]')
+        );
+
+        await driver.wait(async () => {
+            try {
+                const listText = await coursesListFinal.getText();
+                return listText.includes('Curso Teste Editado') && listText.includes('60');
+            } catch {
+                return false;
+            }
+        }, 10000);
+
+        const finalListText = await coursesListFinal.getText();
+        expect(finalListText).toContain('Curso Teste Editado');
+        expect(finalListText).toContain('60');
     }, 60000);
 });
