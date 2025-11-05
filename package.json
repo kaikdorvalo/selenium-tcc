@@ -17,6 +17,9 @@
     "test": "jest"
   },
   "jest": {
-    "testTimeout": 60000
+    "testTimeout": 60000,
+    "maxWorkers": 1,
+    "forceExit": true,
+    "detectOpenHandles": true
   }
 }

@@ -1,9 +1,20 @@
 const { Builder, By, until } = require('selenium-webdriver');
 const chrome = require('selenium-webdriver/chrome');
 const chromedriver = require('chromedriver');
+const axios = require('axios');
+const { baseUrl, apiUrl } = require('../config/base-url');
 
 describe('Exclusão de curso', () => {
     let driver;
+
+    const waitForVisibleElement = async (locator, timeout = 10000) => {
+        const element = await driver.wait(
+            until.elementLocated(locator),
+            timeout
+        );
+        await driver.wait(until.elementIsVisible(element), timeout);
+        return element;
+    };
 
     beforeAll(async () => {
         const service = new chrome.ServiceBuilder(chromedriver.path);
@@ -27,52 +38,57 @@ describe('Exclusão de curso', () => {
         if (driver) await driver.quit();
     });
 
+    beforeEach(async () => {
+        try {
+            await axios.delete(`${apiUrl}/reset-db`);
+            await axios.post(`${apiUrl}/courses`, {
+                name: 'Curso Teste',
+                workload: 50,
+                startDate: '2019-11-15'
+            });
+        } catch (error) {
+            console.warn('Erro ao preparar dados do teste:', error.message);
+        }
+    });
+
     test('Deve excluir um curso', async () => {
-        await driver.get('http://localhost:5173');
+        await driver.get(baseUrl);
 
-        await driver.findElement(By.css('.input-nome-curso')).sendKeys('Curso teste 6');
-        await driver.findElement(By.css('.input-carga-horaria')).sendKeys('50');
-
-        await driver.findElement(By.css('.button-open-calendar')).click();
-        await driver.sleep(1000);
-
-        const selectAno = await driver.findElement(By.css('select'));
-        await selectAno.sendKeys('2019');
-        await driver.findElement(By.xpath("//button[text()='15']")).click();
-
-        await driver.findElement(By.xpath("//button[text()='Criar curso']")).click();
-        await driver.findElement(By.xpath("//button[text()='Confirmar']")).click();
-
-        await driver.sleep(1000);
-
-        const cursoTituloDiv = await driver.wait(
-            until.elementLocated(By.xpath("//div[contains(text(), 'Curso teste 6')]")),
-            10000
+        const coursesList = await waitForVisibleElement(
+            By.css('[data-testid="courses-list"]')
         );
-        await driver.wait(until.elementIsVisible(cursoTituloDiv), 5000);
+        expect(coursesList).toBeDefined();
 
-        let divCurso = await driver.wait(
-            until.elementLocated(By.xpath("//div[contains(text(), 'Curso teste 6')]")),
-            10000
+        const btnSaveOrEdit = await waitForVisibleElement(
+            By.css('[data-testid="btn-save-or-edit"]')
         );
 
-        let parentCard = await divCurso.findElement(By.xpath('..'));
+        const isEnabled = await btnSaveOrEdit.isEnabled();
+        expect(isEnabled).toBe(true);
 
-        let header = await parentCard.findElement(By.xpath(".//div[@id='card-header']"));
-        let headerButtons = await header.findElements(By.xpath(".//button"));
-        await headerButtons[0].click();
-        await driver.sleep(500);
+        await btnSaveOrEdit.click();
 
-        const deleteButton = await driver.wait(
-            until.elementLocated(By.css('.btn-delete-course')),
-            10000
+        const btnDeleteCourse = await waitForVisibleElement(
+            By.css('[data-testid="btn-delete-course"]')
         );
-        await driver.wait(until.elementIsVisible(deleteButton), 5000);
-        await deleteButton.click();
 
-        await driver.findElement(By.xpath("//button[text()='Confirmar']")).click();
+        const isDeleteEnabled = await btnDeleteCourse.isEnabled();
+        expect(isDeleteEnabled).toBe(true);
 
-        await driver.sleep(1000);
+        await btnDeleteCourse.click();
+
+        const buttonConfirm = await waitForVisibleElement(
+            By.css('[data-testid="button-confirm-alert"]')
+        );
+
+        const isConfirmDisabled = await buttonConfirm.getAttribute('disabled');
+        expect(isConfirmDisabled).toBeNull();
+
+        await buttonConfirm.click();
+
+        const notification = await waitForVisibleElement(
+            By.css('[aria-label="Notifications alt+T"]')
+        );
+        expect(notification).toBeDefined();
     }, 60000);
 });
-

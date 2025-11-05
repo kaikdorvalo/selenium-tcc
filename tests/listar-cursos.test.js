@@ -1,9 +1,20 @@
 const { Builder, By, until } = require('selenium-webdriver');
 const chrome = require('selenium-webdriver/chrome');
 const chromedriver = require('chromedriver');
+const axios = require('axios');
+const { baseUrl, apiUrl } = require('../config/base-url');
 
 describe('Listagem de curso', () => {
     let driver;
+
+    const waitForVisibleElement = async (locator, timeout = 10000) => {
+        const element = await driver.wait(
+            until.elementLocated(locator),
+            timeout
+        );
+        await driver.wait(until.elementIsVisible(element), timeout);
+        return element;
+    };
 
     beforeAll(async () => {
         const service = new chrome.ServiceBuilder(chromedriver.path);
@@ -27,49 +38,33 @@ describe('Listagem de curso', () => {
         if (driver) await driver.quit();
     });
 
+    beforeEach(async () => {
+        try {
+            await axios.delete(`${apiUrl}/reset-db`);
+            await axios.post(`${apiUrl}/courses`, {
+                name: 'Curso Teste',
+                workload: 50,
+                startDate: '2019-11-15'
+            });
+            await axios.post(`${apiUrl}/courses`, {
+                name: 'Curso Teste 2',
+                workload: 50,
+                startDate: '2018-10-15'
+            });
+        } catch (error) {
+            console.warn('Erro ao preparar dados do teste:', error.message);
+        }
+    });
+
     test('Deve listar os cursos cadastrados', async () => {
-        await driver.get('http://localhost:5173');
+        await driver.get(baseUrl);
 
-        await driver.findElement(By.css('.input-nome-curso')).sendKeys('Curso teste 7');
-        await driver.findElement(By.css('.input-carga-horaria')).sendKeys('50');
-
-        await driver.findElement(By.css('.button-open-calendar')).click();
-        await driver.sleep(1000);
-
-        const selectAno = await driver.findElement(By.css('select'));
-        await selectAno.sendKeys('2019');
-        await driver.findElement(By.xpath("//button[text()='15']")).click();
-
-        await driver.findElement(By.xpath("//button[text()='Criar curso']")).click();
-        await driver.findElement(By.xpath("//button[text()='Confirmar']")).click();
-
-        await driver.sleep(1000);
-
-        await driver.get('http://localhost:5173');
-
-        await driver.findElement(By.css('.input-nome-curso')).sendKeys('Curso teste 8');
-        await driver.findElement(By.css('.input-carga-horaria')).sendKeys('50');
-
-        await driver.findElement(By.css('.button-open-calendar')).click();
-        await driver.sleep(1000);
-
-        const selectAno2 = await driver.findElement(By.css('select'));
-        await selectAno2.sendKeys('2019');
-        await driver.findElement(By.xpath("//button[text()='15']")).click();
-
-        await driver.findElement(By.xpath("//button[text()='Criar curso']")).click();
-        await driver.findElement(By.xpath("//button[text()='Confirmar']")).click();
-
-        await driver.sleep(1000);
-
-        const divCursos = await driver.wait(
-            until.elementLocated(By.css('.div-cursos')),
-            10000
+        const coursesList = await waitForVisibleElement(
+            By.css('[data-testid="courses-list"]')
         );
-        await driver.wait(until.elementIsVisible(divCursos), 5000);
 
-        const cursos = await divCursos.findElements(By.xpath('./child::*'));
-        expect(cursos.length).toBeGreaterThanOrEqual(2);
+        const listText = await coursesList.getText();
+        expect(listText).toContain('Curso Teste');
+        expect(listText).toContain('Curso Teste 2');
     }, 60000);
 });
-

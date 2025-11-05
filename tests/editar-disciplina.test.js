@@ -1,9 +1,20 @@
 const { Builder, By, until } = require('selenium-webdriver');
 const chrome = require('selenium-webdriver/chrome');
 const chromedriver = require('chromedriver');
+const axios = require('axios');
+const { baseUrl, apiUrl } = require('../config/base-url');
 
 describe('Editar disciplina', () => {
     let driver;
+
+    const waitForVisibleElement = async (locator, timeout = 10000) => {
+        const element = await driver.wait(
+            until.elementLocated(locator),
+            timeout
+        );
+        await driver.wait(until.elementIsVisible(element), timeout);
+        return element;
+    };
 
     beforeAll(async () => {
         const service = new chrome.ServiceBuilder(chromedriver.path);
@@ -27,91 +38,77 @@ describe('Editar disciplina', () => {
         if (driver) await driver.quit();
     });
 
-    test('Deve criar e editar uma disciplina em um curso', async () => {
-        await driver.get('http://localhost:5173');
+    beforeEach(async () => {
+        try {
+            await axios.delete(`${apiUrl}/reset-db`);
+            const courseResponse = await axios.post(`${apiUrl}/courses`, {
+                name: 'Curso Teste',
+                workload: 50,
+                startDate: '2019-11-15'
+            });
 
-        await driver.findElement(By.css('.input-nome-curso')).sendKeys('Curso teste 50');
-        await driver.findElement(By.css('.input-carga-horaria')).sendKeys('50');
-
-        await driver.findElement(By.css('.button-open-calendar')).click();
-        await driver.sleep(1000);
-
-        const selectAno = await driver.findElement(By.css('select'));
-        await selectAno.sendKeys('2019');
-        await driver.findElement(By.xpath("//button[text()='15']")).click();
-
-        await driver.findElement(By.xpath("//button[text()='Criar curso']")).click();
-        await driver.findElement(By.xpath("//button[text()='Confirmar']")).click();
-
-        await driver.sleep(1000);
-
-        const cursoTituloDiv = await driver.wait(
-            until.elementLocated(By.xpath("//div[contains(text(), 'Curso teste 50')]")),
-            10000
-        );
-        await driver.wait(until.elementIsVisible(cursoTituloDiv), 5000);
-
-        const courseCard = await cursoTituloDiv.findElement(
-            By.xpath("ancestor::div[contains(@class,'w-80')][1]")
-        );
-
-        await driver.sleep(500);
-
-        const addDisciplineButton = await courseCard.findElement(By.id('btn-criar-disciplina'));
-        await addDisciplineButton.click();
-
-        await driver.sleep(500);
-
-        const disciplineCards = await courseCard.findElements(By.css('.discipline-card'));
-        if (disciplineCards.length === 0) {
-            throw new Error('Nenhum card de disciplina encontrado dentro do curso.');
+            await axios.post(`${apiUrl}/course-disciplines/disciplines`, {
+                id: courseResponse.data._id,
+                name: 'Disciplina teste'
+            });
+        } catch (error) {
+            console.warn('Erro ao preparar dados do teste:', error.message);
         }
+    });
 
-        const lastDisciplineCard = disciplineCards[disciplineCards.length - 1];
-        const inputDisciplina = await lastDisciplineCard.findElement(By.css('input'));
-        await inputDisciplina.sendKeys('Disciplina teste 50');
+    test('Deve editar uma disciplina em um curso', async () => {
+        await driver.get(baseUrl);
 
-        let saveButtons = await lastDisciplineCard.findElements(
-            By.xpath(".//button[.//svg[contains(@class,'lucide-save')]]")
+        const disciplineList = await waitForVisibleElement(
+            By.css('[data-testid="discipline-list"]')
         );
-        if (saveButtons.length === 0) {
-            const headerButtons = await lastDisciplineCard.findElements(
-                By.xpath(".//*[contains(@class,'card-header') or contains(@class,'CardHeader') or self::header]//button")
-            );
-            if (headerButtons.length === 0) {
-                saveButtons = await lastDisciplineCard.findElements(By.xpath(".//button"));
-                if (saveButtons.length === 0) {
-                    throw new Error('Botão de salvar disciplina não encontrado no card da disciplina.');
-                }
-                await saveButtons[0].click();
-            } else {
-                await headerButtons[0].click();
+        expect(disciplineList).toBeDefined();
+
+        const btnDisciplineActions = await waitForVisibleElement(
+            By.css('[data-testid="btn-discipline-actions"]')
+        );
+
+        const isEnabled = await btnDisciplineActions.isEnabled();
+        expect(isEnabled).toBe(true);
+
+        await btnDisciplineActions.click();
+
+        const inputDisciplineName = await waitForVisibleElement(
+            By.css('[data-testid="input-discipline-name"]')
+        );
+
+        const isInputDisabled = await inputDisciplineName.getAttribute('disabled');
+        expect(isInputDisabled).toBeNull();
+
+        await inputDisciplineName.clear();
+        await inputDisciplineName.sendKeys('Disciplina teste editada');
+
+        const disciplineNameValue = await inputDisciplineName.getAttribute('value');
+        expect(disciplineNameValue).toBe('Disciplina teste editada');
+
+        const btnDisciplineActionsSave = await waitForVisibleElement(
+            By.css('[data-testid="btn-discipline-actions"]')
+        );
+
+        const isSaveEnabled = await btnDisciplineActionsSave.isEnabled();
+        expect(isSaveEnabled).toBe(true);
+
+        await btnDisciplineActionsSave.click();
+
+        const disciplineListFinal = await waitForVisibleElement(
+            By.css('[data-testid="discipline-list"]')
+        );
+
+        await driver.wait(async () => {
+            try {
+                const listText = await disciplineListFinal.getText();
+                return listText.includes('Disciplina teste editada');
+            } catch {
+                return false;
             }
-        } else {
-            await saveButtons[saveButtons.length - 1].click();
-        }
+        }, 10000);
 
-        await driver.sleep(1000);
-
-        const disciplineCardsAfterSave = await courseCard.findElements(By.css('.discipline-card'));
-        if (disciplineCardsAfterSave.length === 0) {
-            throw new Error('Nenhum card de disciplina encontrado após salvar.');
-        }
-        const lastDisciplineCardAfterSave = disciplineCardsAfterSave[disciplineCardsAfterSave.length - 1];
-
-        const editButton = await lastDisciplineCardAfterSave.findElement(
-            By.css('.discipline-action')
-        );
-        await editButton.click();
-
-        const inputEdit = await lastDisciplineCardAfterSave.findElement(By.css('input'));
-        await inputEdit.clear();
-        await inputEdit.sendKeys('Disciplina teste 50 editada');
-
-        await driver.sleep(300);
-
-        await editButton.click()
-
-        await driver.sleep(1000);
+        const finalListText = await disciplineListFinal.getText();
+        expect(finalListText).toContain('Disciplina teste editada');
     }, 60000);
 });
